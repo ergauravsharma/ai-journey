@@ -117,6 +117,8 @@ def make_judge():
         # 1 = one attempt, no hidden retries (0 would mean "Google's default").
         # call_with_retry() below decides when a retry is worth a call.
         max_retries=1,
+        # Give up after 90s instead of waiting forever (library default = no limit)
+        timeout=90,
         google_api_key=os.environ["GOOGLE_API_KEY"],
     )
     prompt = ChatPromptTemplate.from_messages([
@@ -137,8 +139,15 @@ def load_golden_set(path: Path) -> list[dict]:
         return json.load(f)
 
 
+def is_busy_error(error: Exception) -> bool:
+    """True if Google is overloaded (503) or didn't answer in time (timeout).
+    Both usually clear up if we wait, so they're worth a retry."""
+    text = f"{type(error).__name__} {error}"
+    return any(sign in text for sign in ("503", "UNAVAILABLE", "Timeout", "timed out", "DEADLINE_EXCEEDED"))
+
+
 def call_with_retry(fn, *args, attempts: int = 3, first_wait: float = 15):
-    """Call fn(*args). If Google says it's overloaded (503), wait and try again.
+    """Call fn(*args). If Google is overloaded (503) or times out, wait and try again.
 
     This is "exponential backoff": wait 15s, then 30s, doubling each time, so
     we don't hammer a server that's already struggling. Any OTHER error
@@ -150,13 +159,12 @@ def call_with_retry(fn, *args, attempts: int = 3, first_wait: float = 15):
         try:
             return fn(*args)  # success: hand the result straight back
         except Exception as error:
-            overloaded = "503" in str(error) or "UNAVAILABLE" in str(error)
-
             # A different error, or this was our last try: stop and show it
-            if not overloaded or attempt == attempts:
+            if not is_busy_error(error) or attempt == attempts:
                 raise
 
-            print(f"   Gemini is busy (503). Waiting {wait:.0f}s, then try {attempt + 1} of {attempts}...")
+            reason = "timed out" if "503" not in str(error) and "UNAVAILABLE" not in str(error) else "is busy (503)"
+            print(f"   Gemini {reason}. Waiting {wait:.0f}s, then try {attempt + 1} of {attempts}...")
             time.sleep(wait)
             wait *= 2  # double the wait before the next try
 

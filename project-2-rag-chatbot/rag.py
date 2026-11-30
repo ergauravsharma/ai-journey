@@ -8,13 +8,30 @@ from langchain_core.prompts import ChatPromptTemplate
 
 load_dotenv()
 
-# The LLM that will read the retrieved chunks and write the final answer
-llm = ChatGoogleGenerativeAI(
-    model="gemini-3.6-flash",
-    temperature=0.1,  # low temperature: we want answers grounded in the chunks, not creative ones
-    max_output_tokens=1024,
-    google_api_key=os.environ["GOOGLE_API_KEY"],
-)
+def make_llm(max_retries: int = 6, timeout: float = 90) -> ChatGoogleGenerativeAI:
+    """Build the LLM that reads the retrieved chunks and writes the final answer.
+
+    max_retries is how many times the library itself re-sends a failed call
+    (6 is LangChain's default). The eval scripts pass max_retries=1 so the
+    library makes ONE attempt and never retries silently: every retry counts
+    against the free-tier daily quota. Note: 1 means "no retries"; 0 would
+    mean "use Google's default", a quirk of the Google SDK.
+
+    timeout: give up on one call after this many seconds. The library's
+    default is None = wait FOREVER, which froze the Day 27 run on 30 Nov
+    when Google never answered."""
+    return ChatGoogleGenerativeAI(
+        model="gemini-3.6-flash",
+        temperature=0.1,  # low temperature: we want answers grounded in the chunks, not creative ones
+        max_output_tokens=1024,
+        max_retries=max_retries,
+        timeout=timeout,
+        google_api_key=os.environ["GOOGLE_API_KEY"],
+    )
+
+
+# The app (app.py) uses this one, with the library's normal retries
+llm = make_llm()
 
 # The prompt template: {context} will hold the retrieved chunks, {question} the user's question.
 # Telling the model to only use the context is what keeps it from making things up.
@@ -86,4 +103,4 @@ if __name__ == "__main__":
 
     print(f'Question: "{question}"\n')
     print(f"Answer: {result['answer']}\n")
-    print(f"Sources: {', '.join(result['sources'])}")
+    print(f"Sources: {', '.join(result['sources'])}")

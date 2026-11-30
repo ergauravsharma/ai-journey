@@ -1,15 +1,19 @@
 {
-  "accepted_on": "2026-11-30 17:04",
+  "accepted_on": "2026-11-30 18:33",
   "metrics": {
     "retrieval.hit_rate_at_1": 0.8888888888888888,
     "retrieval.hit_rate_at_k": 1.0,
     "retrieval.mrr": 0.925925925925926,
+    "answers.judge_correct": 1.0,
+    "answers.cited_right_source": 1.0,
     "refusals.refusal_rate": 1.0
   },
   "sources": {
-    "retrieval.hit_rate_at_1": "retrieval_k5_2026-11-25_1237.json",
-    "retrieval.hit_rate_at_k": "retrieval_k5_2026-11-25_1237.json",
-    "retrieval.mrr": "retrieval_k5_2026-11-25_1237.json",
+    "retrieval.hit_rate_at_1": "retrieval_k5_2026-11-30_1742.json",
+    "retrieval.hit_rate_at_k": "retrieval_k5_2026-11-30_1742.json",
+    "retrieval.mrr": "retrieval_k5_2026-11-30_1742.json",
+    "answers.judge_correct": "answers_k5_combined_2026-11-30_1833.json",
+    "answers.cited_right_source": "answers_k5_combined_2026-11-30_1833.json",
     "refusals.refusal_rate": "refusals_k5_2026-11-26_1359.json"
   }
-}
+}

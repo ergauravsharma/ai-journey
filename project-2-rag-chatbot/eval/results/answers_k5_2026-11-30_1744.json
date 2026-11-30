@@ -1,0 +1,233 @@
+{
+  "k": 5,
+  "judge_model": "gemini-3.6-flash",
+  "judge_correct": 1.0,
+  "cited_right_source": 1.0,
+  "results": [
+    {
+      "id": "q04",
+      "type": "direct",
+      "question": "How many days does it take for a refund to reach me?",
+      "expected_fact": "5 to 7 business days",
+      "answer": "Refunds are processed within 5 to 7 business days and returned to the original payment method.",
+      "sources": [
+        "refund_policy.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q05",
+      "type": "direct",
+      "question": "How much does the Pro plan cost?",
+      "expected_fact": "$29 per month",
+      "answer": "The Pro plan costs $29 per month per user.",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q06",
+      "type": "paraphrased",
+      "question": "Is there a discount if I pay for a whole year up front?",
+      "expected_fact": "saves 20%",
+      "answer": "Yes, paying annually (annual billing) saves 20% compared to monthly billing.",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q07",
+      "type": "direct",
+      "question": "Which plan gives me single sign-on?",
+      "expected_fact": "single sign-on",
+      "answer": "The Enterprise plan includes single sign-on (SSO).",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q08",
+      "type": "direct",
+      "question": "How fast does support reply on the Basic plan?",
+      "expected_fact": "48-hour",
+      "answer": "On the Basic plan, email support has a 48-hour response time.",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q09",
+      "type": "paraphrased",
+      "question": "If I downgrade today, when does the change kick in?",
+      "expected_fact": "start of your next billing cycle",
+      "answer": "If you downgrade your plan, the changes will take effect at the start of your next billing cycle.",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q10",
+      "type": "paraphrased",
+      "question": "I typed my password wrong a few times and now I can't get in. How long am I locked out?",
+      "expected_fact": "locked for 30 minutes",
+      "answer": "If you have made three failed login attempts, your account is locked for 30 minutes. You can also reset your password using the \"Forgot password\" link.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q11",
+      "type": "direct",
+      "question": "What is the biggest file a Pro user can upload?",
+      "expected_fact": "100 MB",
+      "answer": "Pro plan users can upload files up to 100 MB.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q12",
+      "type": "paraphrased",
+      "question": "The app on my phone keeps closing by itself. What should I do?",
+      "expected_fact": "uninstall and reinstall",
+      "answer": "If the CloudDesk app on your phone keeps closing by itself (crashing), first make sure you are running the latest version of the app. Note that the app requires Android 10 or later, or iOS 15 or later. If the app continues to crash, try uninstalling and reinstalling it. Your data is stored in the cloud and will not be lost.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": false,
+      "judge_used": true,
+      "judge_verdict": "correct",
+      "judge_reason": "The chatbot explicitly recommends uninstalling and reinstalling the app if the issue persists."
+    },
+    {
+      "id": "q13",
+      "type": "paraphrased",
+      "question": "My edits are taking ages to show up on my other laptop.",
+      "expected_fact": "within 10 seconds",
+      "answer": "Changes normally sync within 10 seconds. If sync takes longer than a minute, check your internet connection and confirm that the status page shows no ongoing incident.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q14",
+      "type": "direct",
+      "question": "How long is the password reset link valid?",
+      "expected_fact": "expire after 15 minutes",
+      "answer": "Password reset emails (and their included links) expire after 15 minutes.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q17",
+      "type": "paraphrased",
+      "question": "Will the app work on my old Android 9 phone?",
+      "expected_fact": "Android 10 or later",
+      "answer": "No, the CloudDesk app will not work on an Android 9 phone. The app requires Android 10 or later (or iOS 15 or later).",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q18",
+      "type": "direct",
+      "question": "Which file formats can I upload?",
+      "expected_fact": "PDF, DOCX, PNG, and JPG",
+      "answer": "The supported file formats for upload are PDF, DOCX, PNG, and JPG.",
+      "sources": [
+        "troubleshooting.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q19",
+      "type": "paraphrased",
+      "question": "We're on an Enterprise contract. Does the 30-day refund rule apply to us?",
+      "expected_fact": "signed agreement",
+      "answer": "No, the 30-day refund rule does not apply to Enterprise contracts. Enterprise contracts follow the terms written in your signed agreement rather than the standard refund policy.",
+      "sources": [
+        "refund_policy.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    },
+    {
+      "id": "q20",
+      "type": "paraphrased",
+      "question": "How reliable is the service if we go with the top plan?",
+      "expected_fact": "99.9% uptime",
+      "answer": "If you choose the Enterprise plan (the top plan), the service comes with a 99.9% uptime guarantee.",
+      "sources": [
+        "pricing_plans.txt"
+      ],
+      "cited_right_source": true,
+      "exact_match": true,
+      "judge_used": false,
+      "judge_verdict": "correct",
+      "judge_reason": "Exact match found the golden fact, so the judge was skipped."
+    }
+  ]
+}
