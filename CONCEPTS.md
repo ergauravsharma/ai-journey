@@ -391,3 +391,76 @@ GOOGLE_API_KEY=abc123...
 **Guardrail held up inside a real multi-turn session**
 - *Definition*: re-verifying that the "answer only from context" behavior from Day 23 still works once real conversation history has built up, not just as an isolated first question.
 - *Why it matters*: an off-topic question ("What's the weather like today?") asked after three genuine CloudDesk turns still correctly declined, confirming the guardrail isn't fragile to context from an ongoing conversation.
+
+## Day 26 — Retrieval evaluation
+
+**Golden set**
+- *Definition*: a fixed list of test questions, each with the fact the answer must contain and the document that fact lives in (`eval/golden_set.json`). Mix of direct, paraphrased and out-of-scope questions.
+- *Why it matters*: without one, "the chatbot seems fine" is a feeling. With one, every change gets the same exam and a score you can compare.
+
+**Hit rate @k**
+- *Definition*: the share of questions where the right document appears anywhere in the top k retrieved chunks.
+- *Why it matters*: if the right chunk never reaches the LLM, no prompt can save the answer. Result: hit@1 89%, hit@3 100%.
+
+**MRR (mean reciprocal rank)**
+- *Definition*: for each question, score 1/rank of the first correct chunk (rank 1 = 1.0, rank 3 = 0.33, not found = 0), then average.
+- *Why it matters*: hit rate only asks "was it there?"; MRR also rewards putting it near the top. Result: 0.93.
+- *Example*: q01 and q08 found the right chunk only at rank 3, because Free and Basic share one chunk and the "request a refund" chunk outranks "within 30 days". That's a chunking issue, not a search issue.
+
+**Comparing k=3 vs k=5**
+- *Definition*: running the same eval with different settings to choose one with evidence.
+- *Why it matters*: both scored the same, so I kept k=5, the app's setting.
+
+## Day 27 — Answer evaluation (LLM-as-judge)
+
+**Exact match vs LLM judge**
+- *Definition*: exact match checks whether the golden fact appears word for word in the answer; an LLM judge reads the answer and grades it correct / partially correct / incorrect, with a reason.
+- *Why it matters*: exact match is free and repeatable but marks "$29 a month" wrong when the fact says "$29 per month". The judge understands meaning but costs a call and can make mistakes itself.
+
+**Judging the judge**
+- *Definition*: checking the judge's grades by hand and fixing its instructions when it's wrong.
+- *Why it matters*: on the 3-question test the judge marked a complete answer "partially correct" because it mentioned true exceptions. Fixed by telling it extra correct caveats must not lower the grade.
+- *Note*: gemini-3.6-flash ignores temperature, so the judge isn't fully repeatable. That's why Day 29 uses a tolerance.
+
+**Cascade grading**
+- *Definition*: run the cheap check first, and only pay for the expensive one when the cheap one can't decide (judge only when exact match fails).
+- *Why it matters*: on a 20-calls-a-day free tier it roughly halves the cost of an eval run.
+
+**Retries cost quota**
+- *Definition*: every retried API call counts against the daily limit, including retries the library makes silently.
+- *Why it matters*: LangChain's Gemini client retries 6 times by default, which used up the Nov 26 quota during a burst of 503 errors. The fix is `max_retries=1` (one attempt; note that 0 means "Google's default") plus my own visible retries, saving after every question, and stopping cleanly on 429 with a `--start` to resume.
+
+## Day 28 — Refusal evaluation
+
+**Out-of-scope questions**
+- *Definition*: questions the documents can't answer (PayPal? phone number? student discounts?), where the right behaviour is to say so, not to guess.
+- *Why it matters*: a confident made-up answer is worse than "I don't know" in support. A hallucinated refund rule becomes a real complaint. Result: 6/6 refused, no hallucinations.
+
+**Near-miss questions**
+- *Definition*: out-of-scope questions that sound close to real content (q21: uptime guarantee for the *Pro* plan, when only Enterprise's 99.9% is documented).
+- *Why it matters*: they test whether the bot stretches a nearby fact into a false answer. q21 was a good partial refusal: it said Pro isn't covered and mentioned the real Enterprise figure.
+
+**False alarms in automatic checks**
+- *Definition*: a check that flags something that isn't actually a problem.
+- *Why it matters*: the `cited_sources_anyway` flag fired on q21, but citing the Enterprise source there was correct. Automatic checks point at things to look at; a person still decides.
+
+## Day 29 — Regression check
+
+**Regression**
+- *Definition*: something that used to work getting worse after a change (a new prompt, chunk size, k, model).
+- *Why it matters*: changes that improve one thing often quietly break another. `eval/regression.py` collects the latest retrieval, answer and refusal scores and compares them with the accepted ones.
+
+**Baseline**
+- *Definition*: the scores I last accepted as "good", saved in `eval/baseline.json`. Updated on purpose with `--update-baseline` only after checking that a change is really better (or a drop I accept).
+- *Why it matters*: "is 0.89 good?" has no answer on its own; "0.89, down from 1.00 last week" does.
+
+**Tolerance**
+- *Definition*: how far a score may drop before it counts as a regression (default 0.02).
+- *Why it matters*: LLM scores wobble between runs even when nothing changed (the judge ignores temperature), so 0.93 → 0.92 is noise but 1.00 → 0.89 is real.
+- *Example*: `find_regressions()` flags a metric only if `current < baseline - tolerance`, skips metrics with no data yet, and ignores new ones that aren't in the baseline.
+
+**Exit codes as a gate**
+- *Definition*: the script exits with code 1 when anything regressed, and 0 when all is fine.
+- *Why it matters*: CI tools treat exit code 1 as "failed". In Week 10, GitHub Actions can run this on every push and block a change that makes the chatbot worse.
+- *Example*: `python eval/regression.py --run-retrieval --k 1` asks "what if we fetched only 1 chunk?". hit@k and MRR drop, and it FAILS.
+

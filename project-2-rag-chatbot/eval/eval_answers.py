@@ -15,10 +15,20 @@ Two graders, side by side:
 Comparing them shows WHY teams use LLM judges: string matching marks
 "$29 a month" wrong when the golden fact is "$29 per month".
 
+Saving quota (free tier = 20 Gemini calls a day):
+    - Cascade: if exact_match already finds the golden fact, we skip the
+      judge for that question (1 call instead of 2).
+    - No silent library retries: only our own call_with_retry() retries, and
+      it prints every retry so you can see what each call costs.
+    - Results are saved after EVERY question. If the daily quota runs out,
+      the run stops cleanly and prints the --start number to resume with.
+
 Run from the project-2-rag-chatbot folder:
     python eval/eval_answers.py               # all in-scope questions
     python eval/eval_answers.py --limit 3     # quick test on the first 3
+    python eval/eval_answers.py --start 3     # skip the first 3 (already done)
     python eval/eval_answers.py --delay 4     # wait 4s between calls (free-tier rate limits)
+    python eval/eval_answers.py --report-all  # no API calls: combine every saved run into one report
 """
 
 import argparse
@@ -104,6 +114,9 @@ def make_judge():
     llm = ChatGoogleGenerativeAI(
         model=JUDGE_MODEL,
         temperature=0,  # the judge should give the same grade every run
+        # 1 = one attempt, no hidden retries (0 would mean "Google's default").
+        # call_with_retry() below decides when a retry is worth a call.
+        max_retries=1,
         google_api_key=os.environ["GOOGLE_API_KEY"],
     )
     prompt = ChatPromptTemplate.from_messages([
@@ -148,32 +161,71 @@ def call_with_retry(fn, *args, attempts: int = 3, first_wait: float = 15):
             wait *= 2  # double the wait before the next try
 
 
-def evaluate(answer_fn, judge, golden_set: list[dict], k: int, delay: float) -> list[dict]:
-    """Ask the chatbot every in-scope question, then grade each answer twice.
+def is_quota_error(error: Exception) -> bool:
+    """True if Gemini says the daily quota is used up (HTTP 429).
+    Waiting a few seconds won't fix this one, so we stop the run instead."""
+    text = str(error)
+    return "429" in text or "RESOURCE_EXHAUSTED" in text
+
+
+def evaluate(answer_fn, judge, golden_set: list[dict], k: int, delay: float,
+             on_progress=None) -> tuple[list[dict], dict]:
+    """Ask the chatbot every in-scope question and grade each answer.
+
+    Cascade grading: the cheap exact_match runs first. Only if it can't find
+    the golden fact do we pay for a judge call, because those are the
+    answers where wording might differ from the golden fact.
+    (Trade-off: an answer that contains the fact AND a contradiction would
+    pass without the judge. The disagreement review catches the reverse case.)
 
     answer_fn is any function taking (question, k) and returning
-    {"answer": str, "sources": list}, so we can swap in other chatbots later."""
+    {"answer": str, "sources": list}, so we can swap in other chatbots later.
+    on_progress(results) is called after every question, so the caller can
+    save to disk and nothing is lost if the run stops halfway.
+
+    Returns (results, stats). stats["stopped_at"] is the index of the first
+    question NOT finished (None if every question was finished)."""
     results = []
     in_scope = [q for q in golden_set if q["type"] != "out_of_scope"]  # refusals are Day 28
+    stats = {"answer_calls": 0, "judge_calls": 0, "judge_skipped": 0, "stopped_at": None}
 
-    for number, item in enumerate(in_scope, start=1):
-        print(f"[{number}/{len(in_scope)}] {item['id']}: {item['question'][:60]}")
+    for index, item in enumerate(in_scope):
+        print(f"[{index + 1}/{len(in_scope)}] {item['id']}: {item['question'][:60]}")
 
-        # Step 1: get the chatbot's real answer (retries if Gemini is busy)
-        bot = call_with_retry(answer_fn, item["question"], k)
-
-        # Step 2: grade with the string check (None if the exercise isn't done yet)
         try:
-            matched = exact_match(bot["answer"], item["expected_fact"])
-        except NotImplementedError:
-            matched = None
+            # Step 1: get the chatbot's real answer (retries only on 503 "busy")
+            bot = call_with_retry(answer_fn, item["question"], k)
+            stats["answer_calls"] += 1
 
-        # Step 3: grade with the LLM judge (also retries if Gemini is busy)
-        verdict: JudgeVerdict = call_with_retry(judge.invoke, {
-            "question": item["question"],
-            "expected_fact": item["expected_fact"],
-            "answer": bot["answer"],
-        })
+            # Step 2: the free grader first (None if the exercise isn't done yet)
+            try:
+                matched = exact_match(bot["answer"], item["expected_fact"])
+            except NotImplementedError:
+                matched = None
+
+            # Step 3: the LLM judge, but only when the string check didn't find the fact
+            if matched:
+                verdict_label = "correct"
+                verdict_reason = "Exact match found the golden fact, so the judge was skipped."
+                judge_used = False
+                stats["judge_skipped"] += 1
+            else:
+                verdict: JudgeVerdict = call_with_retry(judge.invoke, {
+                    "question": item["question"],
+                    "expected_fact": item["expected_fact"],
+                    "answer": bot["answer"],
+                })
+                verdict_label, verdict_reason = verdict.verdict, verdict.reason
+                judge_used = True
+                stats["judge_calls"] += 1
+
+        except Exception as error:
+            if not is_quota_error(error):
+                raise  # a real bug: show the full error
+            # Daily quota is gone: keep what we have and stop cleanly
+            print(f"\n   Daily Gemini quota used up at {item['id']}. Stopping here.")
+            stats["stopped_at"] = index
+            break
 
         results.append({
             "id": item["id"],
@@ -185,15 +237,20 @@ def evaluate(answer_fn, judge, golden_set: list[dict], k: int, delay: float) -> 
             # Did the bot cite the file the fact actually lives in?
             "cited_right_source": item["expected_source"] in bot["sources"],
             "exact_match": matched,
-            "judge_verdict": verdict.verdict,
-            "judge_reason": verdict.reason,
+            "judge_used": judge_used,
+            "judge_verdict": verdict_label,
+            "judge_reason": verdict_reason,
         })
 
-        # Each question costs 2 LLM calls; pausing avoids free-tier 429 errors
-        if delay and number < len(in_scope):
+        # Save after every question, so a crash or quota stop loses nothing
+        if on_progress:
+            on_progress(results)
+
+        # Pausing between questions avoids per-minute rate limits
+        if delay and index < len(in_scope) - 1:
             time.sleep(delay)
 
-    return results
+    return results, stats
 
 
 def share(results: list[dict], condition) -> float:
@@ -230,9 +287,11 @@ def print_report(results: list[dict]):
     print(f"  Exact match               {share(results, lambda r: r['exact_match']):.0%}")
 
     # Where the two graders disagree is the interesting part: usually the
-    # answer is right but worded differently, so the string check missed it
+    # answer is right but worded differently, so the string check missed it.
+    # With the cascade, only questions the judge actually graded can disagree.
     disagreements = [
-        r for r in results if r["exact_match"] != (r["judge_verdict"] == "correct")
+        r for r in results
+        if r.get("judge_used", True) and r["exact_match"] != (r["judge_verdict"] == "correct")
     ]
     if disagreements:
         print("\nGraders disagree (read these yourself and decide who's right):")
@@ -242,11 +301,16 @@ def print_report(results: list[dict]):
             print(f"     judge:  {r['judge_verdict']} - {r['judge_reason']}")
 
 
-def save_results(results: list[dict], k: int) -> Path:
-    """Save this run to eval/results/ next to the Day 26 retrieval runs."""
+def new_results_path(k: int, label: str = "") -> Path:
+    """Pick the file name for this run once, e.g. answers_k5_2026-11-30_1415.json,
+    so saving after every question keeps overwriting the SAME file."""
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-    out_path = RESULTS_DIR / f"answers_k{k}_{stamp}.json"
+    return RESULTS_DIR / f"answers_k{k}{label}_{stamp}.json"
+
+
+def save_results(results: list[dict], k: int, out_path: Path) -> Path:
+    """Write the results so far (plus summary scores) to out_path."""
     summary = {
         "k": k,
         "judge_model": JUDGE_MODEL,
@@ -258,30 +322,84 @@ def save_results(results: list[dict], k: int) -> Path:
     return out_path
 
 
+def combine_saved_runs(k: int, golden_set: list[dict]) -> list[dict]:
+    """Merge every saved answers_k{k}_*.json run into one result per question.
+
+    Runs were done in batches across days, so the full picture is spread over
+    several files. Files are read oldest to newest, so if a question was run
+    twice, the newest answer wins. Combined files are skipped so we never
+    count a question twice. Returned in golden-set order."""
+    latest_by_id = {}
+    for path in sorted(RESULTS_DIR.glob(f"answers_k{k}_*.json")):  # dates in names sort oldest first
+        if "combined" in path.name:
+            continue
+        run = json.loads(path.read_text(encoding="utf-8"))
+        for r in run["results"]:
+            latest_by_id[r["id"]] = r  # a newer file overwrites an older one
+
+    order = [q["id"] for q in golden_set]
+    return sorted(latest_by_id.values(), key=lambda r: order.index(r["id"]))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate answer quality with an LLM judge.")
     parser.add_argument("--k", type=int, default=5, help="chunks to retrieve per question (app uses 5)")
     parser.add_argument("--limit", type=int, default=None, help="only run N in-scope questions")
     parser.add_argument("--delay", type=float, default=0, help="seconds to wait between questions")
     parser.add_argument("--start", type=int, default=0, help="skip the first N in-scope questions (to run in batches)")
+    parser.add_argument("--report-all", action="store_true",
+                        help="no API calls: combine all saved runs into one report")
     args = parser.parse_args()
-
-    # Imported here (not at the top) so exact_match() can be tested offline
-    from rag import answer
-
-    def rag_answer(question: str, k: int) -> dict:
-        return answer(question, history=[], k=k)  # fresh conversation per question
 
     # Load all questions, then keep only the in-scope ones (refusals were Day 28)
     golden_set = load_golden_set(GOLDEN_SET_PATH)
     in_scope = [q for q in golden_set if q["type"] != "out_of_scope"]
+
+    # --report-all: read the saved batches, print one report, save it. Free.
+    if args.report_all:
+        combined = combine_saved_runs(args.k, golden_set)
+        print_report(combined)
+        missing = [q["id"] for q in in_scope if q["id"] not in {r["id"] for r in combined}]
+        if missing:
+            print(f"\nStill not run: {', '.join(missing)}")
+        saved_to = save_results(combined, args.k, new_results_path(args.k, "_combined"))
+        print(f"\nSaved combined report to {saved_to.relative_to(PROJECT_DIR)}")
+        sys.exit(0)
+
+    # Imported here (not at the top) so exact_match() can be tested offline
+    import rag
+    # Swap in a copy of the chatbot's LLM with library retries switched off,
+    # so a 503 burst can't quietly spend the day's quota (Nov 26 lesson)
+    rag.llm = rag.make_llm(max_retries=1)
+
+    def rag_answer(question: str, k: int) -> dict:
+        return rag.answer(question, history=[], k=k)  # fresh conversation per question
 
     # Slice out one batch: from --start, and --limit questions long.
     # end=None means "go to the end of the list".
     end = args.start + args.limit if args.limit else None
     batch = in_scope[args.start:end]
 
-    results = evaluate(rag_answer, make_judge(), batch, args.k, args.delay)
-    print_report(results)
-    saved_to = save_results(results, args.k)
-    print(f"\nSaved results to {saved_to.relative_to(PROJECT_DIR)}")
+    out_path = new_results_path(args.k)
+    results, stats = evaluate(
+        rag_answer, make_judge(), batch, args.k, args.delay,
+        on_progress=lambda so_far: save_results(so_far, args.k, out_path),
+    )
+
+    if results:
+        print_report(results)
+        print(f"\nSaved results to {out_path.relative_to(PROJECT_DIR)}")
+
+    # How much quota this run cost (the cascade's saving shows up here)
+    used = stats["answer_calls"] + stats["judge_calls"]
+    print(f"Gemini calls this run: {used} "
+          f"({stats['answer_calls']} answers + {stats['judge_calls']} judge; "
+          f"judge skipped {stats['judge_skipped']}x thanks to exact match)")
+
+    if stats["stopped_at"] is not None:
+        resume_from = args.start + stats["stopped_at"]
+        print(f"\nTo finish after the quota resets, run:\n"
+              f"    python eval/eval_answers.py --start {resume_from}")
+    else:
+        print("\nWhen every batch is done, see the full picture with:\n"
+              "    python eval/eval_answers.py --report-all")
