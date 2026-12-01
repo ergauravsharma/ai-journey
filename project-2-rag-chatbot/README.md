@@ -70,13 +70,26 @@ streamlit run app.py
 
 The first run will take a bit longer, since it builds the vector index from `docs/` before answering any questions.
 
+## Evaluation
+
+Measured on a hand-written golden set of 24 questions (8 direct, 10 paraphrased, 6 out of scope). Full method and findings: **[EVALUATION.md](./EVALUATION.md)**.
+
+| Area | Result |
+|---|---|
+| Retrieval | hit@1 **89%**, hit@5 **100%**, MRR **0.93** |
+| Answers (LLM judge) | **18/18 correct**, **100%** right source cited |
+| Out-of-scope questions | **6/6 refused**, no made-up answers |
+| Regression gate | All 6 metrics checked against a baseline, **PASS** (exit code 1 on any drop > 0.02) |
+
+The eval scripts live in [`eval/`](./eval): retrieval, answer grading (exact match + LLM judge, with a cascade that halves the API calls), refusals, and the regression check.
+
 ## What I'd improve
 
-- Formal evaluation of answer quality and retrieval accuracy (planned for Week 6)
+- Chunk the documents by section heading: 2 direct questions only find their answer at rank 3 today (see [EVALUATION.md](./EVALUATION.md))
 - A relevance threshold or re-ranking step to reduce irrelevant chunks being retrieved on borderline questions
 - Support for uploading new documents through the UI instead of a fixed `docs/` folder
 - Streaming responses so answers appear progressively instead of all at once
 
 ---
 
-*Built as Project 2 of a 60-day journey from senior software engineer to GenAI/Agentic developer.*
+*Built as Project 2 of a 60-day journey from senior software engineer to GenAI/Agentic developer.*
